@@ -6,6 +6,13 @@ use Illuminate\Support\Facades\Route;
   @if (isset($menu))
     @foreach ($menu as $submenu)
 
+    @php
+      $submenuFeature = isset($submenu->feature) ? $submenu->feature : null;
+    @endphp
+    @if($submenuFeature && !($hospitalFeatures[$submenuFeature] ?? true))
+      @continue
+    @endif
+
     {{-- active menu method --}}
     @php
       $activeClass = null;

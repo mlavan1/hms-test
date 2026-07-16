@@ -10,6 +10,9 @@
 # .env
 .env.backup
 .env.production
+.env.local
+.env.development
+.env.example
 .phpactor.json
 .phpunit.result.cache
 
