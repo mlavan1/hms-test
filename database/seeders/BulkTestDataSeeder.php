@@ -69,6 +69,25 @@ class BulkTestDataSeeder extends Seeder
         $this->command->info('Bulk test data complete. Run `php artisan storage:link` if avatars are not visible.');
     }
 
+    /**
+     * Stock photos live in public/assets/patients/000001.jpg … 005000.jpg.
+     * Falls back to a generated SVG initials avatar if the file is missing.
+     */
+    private const STOCK_PHOTOS = 5000;
+
+    private function stockPhotoOrAvatar(string $name, string $folder, int $i): string
+    {
+        // Offset doctors so they don't reuse the first patients' faces.
+        $offset = $folder === 'doctors' ? 2500 : 0;
+        $file   = sprintf('%06d', (($i - 1 + $offset) % self::STOCK_PHOTOS) + 1);
+
+        if (file_exists(public_path("assets/patients/{$file}.jpg"))) {
+            return "assets/patients/{$file}.jpg";
+        }
+
+        return $this->makeAvatar($name, $folder, $i);
+    }
+
     /** Deterministic initials avatar as a local SVG file. Returns relative path. */
     private function makeAvatar(string $name, string $folder, int $i): string
     {
@@ -153,8 +172,7 @@ class BulkTestDataSeeder extends Seeder
                 'name'   => $name,
                 'phone'  => $this->faker->numerify('9#########'),
                 'status' => 'active',
-                // 'photo'  => $this->makeAvatar($name, 'doctors', $i),
-                'photo' => 'assets/patients/' . str_pad((($i - 1) % 200) + 1, 3, '0', STR_PAD_LEFT) . '.jpg',
+                'photo'  => $this->stockPhotoOrAvatar($name, 'doctors', $i),
             ]);
             $ids[] = $doctor->id;
 
@@ -178,15 +196,13 @@ class BulkTestDataSeeder extends Seeder
 
         for ($i = 1; $i <= self::PATIENTS; $i++) {
             $name = $this->faker->name();
-            $photo = 'assets/patients/' . str_pad(($i % 3000) + 1, 3, '0', STR_PAD_LEFT) . '.jpg';
             $ids[] = Patient::factory()->create([
                 'name'        => $name,
                 'email'       => "patient{$i}." . $this->faker->unique()->safeEmail(),
                 'phone'       => $this->faker->numerify('9#########'),
                 'address'     => $this->faker->streetAddress() . ', ' . $this->faker->city(),
                 'nationality' => 'Indian',
-                // 'photo'       => $this->makeAvatar($name, 'patients', $i),
-                'photo' => 'assets/patients/' . str_pad((($i - 1) % 200) + 1, 6, '0', STR_PAD_LEFT) . '.jpg',
+                'photo'       => $this->stockPhotoOrAvatar($name, 'patients', $i),
             ])->id;
 
             if ($i % 5 === 0) { // 20% get an allergy on record
@@ -302,7 +318,7 @@ class BulkTestDataSeeder extends Seeder
                 Payment::create([
                     'invoice_id' => $invoice->id, 'patient_id' => $invoice->patient_id,
                     'amount' => $roll <= 65 ? $subtotal : round($subtotal / 2, 2),
-                    'payment_method' => $this->faker->randomElement(['cash', 'card', 'upi', 'insurance']),
+                    'payment_method' => $this->faker->randomElement(['cash', 'card', 'online', 'bank_transfer']), // DB enum: cash|card|bank_transfer|cheque|online
                     'payment_date' => $invoice->invoice_date, 'received_by' => 1,
                 ]);
                 $invoice->recalculate();

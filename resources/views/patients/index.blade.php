@@ -483,6 +483,10 @@ document.addEventListener('DOMContentLoaded', function () {
 <script>
 let patientsTable;
 
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
 document.addEventListener('DOMContentLoaded', function () {
   patientsTable = $('#patientsTable').DataTable({
     processing: true,
@@ -499,7 +503,13 @@ document.addEventListener('DOMContentLoaded', function () {
     columns: [
       { data: null, defaultContent: '', orderable: false, searchable: false },
       { data: 'mrn', name: 'mrn' },
-      { data: 'name', name: 'name', orderable: false },
+      { data: 'name', name: 'name', orderable: false, render: function (d, type, row) {
+          if (type !== 'display') return d;
+          const avatar = row.photo_url
+            ? `<img src="${encodeURI(row.photo_url)}" class="rounded-circle flex-shrink-0" style="width:44px;height:44px;object-fit:cover;" alt="">`
+            : `<span class="avatar-initial rounded-circle bg-label-primary flex-shrink-0" style="width:44px;height:44px;display:inline-flex;align-items:center;justify-content:center;font-weight:600;">${escapeHtml((d || '?').trim().charAt(0).toUpperCase())}</span>`;
+          return `<div class="d-flex align-items-center gap-2">${avatar}<span class="fw-medium">${escapeHtml(d)}</span></div>`;
+        } },
       { data: 'phone', name: 'phone', defaultContent: '—', orderable: false },
       { data: 'gender', name: 'gender', render: d => d ? d.charAt(0).toUpperCase() + d.slice(1) : '—' },
       { data: 'type_badge', name: 'patient_type', orderable: false },
@@ -613,9 +623,9 @@ const tiles = {
 
     const initial = (row.name || '?').trim().charAt(0).toUpperCase();
     const avatar = row.photo_url
-      ? `<img class="rounded-circle flex-shrink-0" style="width:42px;height:42px;object-fit:cover;" alt="">`
+      ? `<img class="rounded-circle flex-shrink-0" style="width:56px;height:56px;object-fit:cover;" alt="">`
       : `<div class="avatar-initial rounded-circle bg-label-primary flex-shrink-0"
-             style="width:42px;height:42px;display:flex;align-items:center;justify-content:center;font-weight:600;"></div>`;
+             style="width:56px;height:56px;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:1.25rem;"></div>`;
     col.innerHTML = `
       <div class="border rounded p-4 h-100 d-flex flex-column gap-2 position-relative">
         <div class="d-flex align-items-center gap-3">
