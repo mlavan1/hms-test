@@ -12,7 +12,8 @@ class Doctor extends Model
     protected $fillable = [
     'doctor_id', 'name', 'specialization',
     'department', 'qualification', 'registration_number',
-    'phone', 'email', 'consultation_fee', 'status',
+    'phone', 'email',
+        'photo', 'consultation_fee', 'status',
     'license_file', 'license_file_name', 'license_expiry',
     'certificate_file', 'certificate_file_name',
     'id_file', 'id_file_name',

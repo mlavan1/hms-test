@@ -172,9 +172,21 @@ $configData = Helper::appClasses();
   </div>
 </div>
 
-{{-- Patients Table --}}
 <div class="card">
-  <div class="card-datatable table-responsive">
+  <div class="card-header d-flex justify-content-between align-items-center py-2">
+    <h5 class="mb-0">Patients</h5>
+    <div class="btn-group btn-group-sm" role="group" aria-label="View mode">
+      <button type="button" class="btn btn-label-primary" id="viewModeTable" onclick="setViewMode('table')" title="Table view">
+        <i class="icon-base ti tabler-table"></i>
+      </button>
+      <button type="button" class="btn btn-label-secondary" id="viewModeTiles" onclick="setViewMode('tiles')" title="Tile view">
+        <i class="icon-base ti tabler-layout-grid"></i>
+      </button>
+    </div>
+  </div>
+
+  {{-- Table view --}}
+  <div id="tableViewWrap" class="card-datatable table-responsive">
     <table class="table border-top" id="patientsTable">
       <thead>
         <tr>
@@ -190,6 +202,35 @@ $configData = Helper::appClasses();
         </tr>
       </thead>
     </table>
+  </div>
+
+  <div id="tileViewWrap" class="card-body d-none">
+    <div class="row g-4" id="tileGrid"></div>
+
+    <div class="text-center py-4 d-none" id="tileLoading">
+      <div class="spinner-border text-primary" role="status"></div>
+    </div>
+
+    <div class="text-center py-4 d-none" id="tileEmpty">
+      <i class="icon-base ti tabler-users-group text-muted" style="font-size:2rem;"></i>
+      <p class="text-muted mb-0 mt-2">No patients found</p>
+    </div>
+
+    {{-- infinite-scroll sentinel --}}
+    <div id="tileSentinel" style="height:1px;"></div>
+
+    {{-- pagination appears after the auto-load window is exhausted --}}
+    <div class="d-flex justify-content-between align-items-center mt-4 d-none" id="tilePagination">
+      <small class="text-muted" id="tilePageInfo"></small>
+      <div class="btn-group btn-group-sm">
+        <button type="button" class="btn btn-label-secondary" id="tilePrevBtn" onclick="tilePage(-1)">
+          <i class="icon-base ti tabler-chevron-left"></i> Prev
+        </button>
+        <button type="button" class="btn btn-label-secondary" id="tileNextBtn" onclick="tilePage(1)">
+          Next <i class="icon-base ti tabler-chevron-right"></i>
+        </button>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -474,13 +515,183 @@ document.addEventListener('DOMContentLoaded', function () {
     }
   });
 
+  let searchDebounce;
   document.getElementById('searchInput').addEventListener('input', function () {
-    patientsTable.search(this.value).draw();
+    clearTimeout(searchDebounce);
+    searchDebounce = setTimeout(() => {
+      if (currentView === 'tiles') { tiles.reset(); } else { patientsTable.search(this.value).draw(); }
+    }, 300);
   });
+
+  initTileView();
+  setViewMode(localStorage.getItem('patients.viewMode') || 'table', true);
 });
 
 function applyFilters() {
-  patientsTable.draw();
+  if (currentView === 'tiles') { tiles.reset(); } else { patientsTable.draw(); }
+}
+
+let currentView = 'table';
+
+const tiles = {
+  BATCH: 10,             // tiles per fetch
+  MAX_AUTO_BATCHES: 5,   // auto-loaded batches per window (5 × 10 = 50)
+  windowStart: 0,        // offset of the current pagination window
+  loaded: 0,             // tiles loaded inside the current window
+  total: 0,              // recordsFiltered from the server
+  busy: false,
+  done: false,           // no more rows on the server
+  draw: 0,
+
+  windowSize() { return this.BATCH * this.MAX_AUTO_BATCHES; },
+
+  params(start) {
+    const p = new URLSearchParams({
+      draw: ++this.draw,
+      start: start,
+      length: this.BATCH,
+      'search[value]': document.getElementById('searchInput').value,
+      'order[0][column]': 1, 'order[0][dir]': 'asc',
+      'columns[1][data]': 'mrn', 'columns[1][name]': 'mrn',
+      'columns[1][searchable]': 'true', 'columns[1][orderable]': 'true',
+      status: document.getElementById('filterStatus').value,
+      patient_type: document.getElementById('filterType').value,
+      gender: document.getElementById('filterGender').value,
+    });
+    return p.toString();
+  },
+
+  reset() {
+    this.windowStart = 0;
+    this.newWindow();
+  },
+
+  newWindow() {
+    this.loaded = 0;
+    this.done = false;
+    document.getElementById('tileGrid').innerHTML = '';
+    document.getElementById('tilePagination').classList.add('d-none');
+    document.getElementById('tileEmpty').classList.add('d-none');
+    this.loadNext();
+  },
+
+  async loadNext() {
+    if (this.busy || this.done || this.loaded >= this.windowSize()) return;
+    this.busy = true;
+    document.getElementById('tileLoading').classList.remove('d-none');
+
+    try {
+      const start = this.windowStart + this.loaded;
+      const res   = await fetch('{{ route('patients.data') }}?' + this.params(start), {
+        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+      });
+      const json  = await res.json();
+
+      this.total = json.recordsFiltered ?? 0;
+      (json.data || []).forEach(row => this.renderTile(row));
+      this.loaded += (json.data || []).length;
+
+      if (this.windowStart + this.loaded >= this.total || (json.data || []).length < this.BATCH) {
+        this.done = true;
+      }
+      if (this.loaded === 0 && this.windowStart === 0) {
+        document.getElementById('tileEmpty').classList.remove('d-none');
+      }
+
+      if (this.done || this.loaded >= this.windowSize()) {
+        this.showPagination();
+      }
+    } finally {
+      this.busy = false;
+      document.getElementById('tileLoading').classList.add('d-none');
+    }
+  },
+
+  renderTile(row) {
+    const col = document.createElement('div');
+    col.className = 'col-12 col-md-6 col-xl-4';
+
+    const initial = (row.name || '?').trim().charAt(0).toUpperCase();
+    const avatar = row.photo_url
+      ? `<img class="rounded-circle flex-shrink-0" style="width:42px;height:42px;object-fit:cover;" alt="">`
+      : `<div class="avatar-initial rounded-circle bg-label-primary flex-shrink-0"
+             style="width:42px;height:42px;display:flex;align-items:center;justify-content:center;font-weight:600;"></div>`;
+    col.innerHTML = `
+      <div class="border rounded p-4 h-100 d-flex flex-column gap-2 position-relative">
+        <div class="d-flex align-items-center gap-3">
+          ${avatar}
+          <div style="min-width:0;">
+            <p class="mb-0 fw-medium text-truncate tile-name"></p>
+            <small class="text-muted tile-mrn"></small>
+          </div>
+          <div class="ms-auto">${row.type_badge ?? ''}</div>
+        </div>
+        <div class="d-flex justify-content-between small text-muted">
+          <span><i class="icon-base ti tabler-phone me-1"></i><span class="tile-phone"></span></span>
+          <span class="text-capitalize tile-gender"></span>
+        </div>
+        <div class="d-flex justify-content-between align-items-center small">
+          <span class="text-muted"><i class="icon-base ti tabler-bed me-1"></i><span class="tile-ward"></span></span>
+          ${row.status_badge ?? ''}
+        </div>
+        <div class="border-top pt-2 mt-auto">${row.actions ?? ''}</div>
+      </div>`;
+
+    if (row.photo_url) {
+      col.querySelector('img').src = row.photo_url; // src via property, not string interpolation
+    } else {
+      col.querySelector('.avatar-initial').textContent = initial;
+    }
+    col.querySelector('.tile-name').textContent   = row.name || 'N/A';
+    col.querySelector('.tile-mrn').textContent    = row.mrn || '';
+    col.querySelector('.tile-phone').textContent  = row.phone || '—';
+    col.querySelector('.tile-gender').textContent = row.gender || '—';
+    col.querySelector('.tile-ward').textContent   = row.ward_name || '—';
+
+    document.getElementById('tileGrid').appendChild(col);
+  },
+
+  showPagination() {
+    const totalPages = Math.max(1, Math.ceil(this.total / this.windowSize()));
+    const page       = Math.floor(this.windowStart / this.windowSize()) + 1;
+    if (totalPages <= 1 && this.done && this.windowStart === 0) return; // everything fits in one window
+
+    document.getElementById('tilePagination').classList.remove('d-none');
+    document.getElementById('tilePageInfo').textContent =
+      `Page ${page} of ${totalPages} · ${this.total} patients`;
+    document.getElementById('tilePrevBtn').disabled = page <= 1;
+    document.getElementById('tileNextBtn').disabled = page >= totalPages;
+  },
+};
+
+function tilePage(dir) {
+  const next = tiles.windowStart + dir * tiles.windowSize();
+  if (next < 0 || next >= tiles.total) return;
+  tiles.windowStart = next;
+  tiles.newWindow();
+  document.getElementById('tileViewWrap').scrollIntoView({ behavior: 'smooth' });
+}
+
+function initTileView() {
+  new IntersectionObserver(entries => {
+    if (entries[0].isIntersecting && currentView === 'tiles') tiles.loadNext();
+  }, { rootMargin: '200px' }).observe(document.getElementById('tileSentinel'));
+}
+
+function setViewMode(mode, skipLoad = false) {
+  currentView = mode;
+  localStorage.setItem('patients.viewMode', mode);
+
+  document.getElementById('tableViewWrap').classList.toggle('d-none', mode === 'tiles');
+  document.getElementById('tileViewWrap').classList.toggle('d-none', mode !== 'tiles');
+  document.getElementById('viewModeTable').className = 'btn ' + (mode === 'table' ? 'btn-label-primary' : 'btn-label-secondary');
+  document.getElementById('viewModeTiles').className = 'btn ' + (mode === 'tiles' ? 'btn-label-primary' : 'btn-label-secondary');
+
+  if (mode === 'tiles' && document.getElementById('tileGrid').children.length === 0) {
+    tiles.reset();
+  } else if (mode === 'table' && !skipLoad) {
+    patientsTable.search(document.getElementById('searchInput').value).draw();
+  }
 }
 
 function editPatient(id) {
@@ -510,7 +721,7 @@ function editPatient(id) {
 
 function deletePatient(id) {
   confirmDelete(`/patients/${id}`, 'Patient', function() {
-    patientsTable.ajax.reload(null, false);
+    if (currentView === 'tiles') { tiles.newWindow(); } else { patientsTable.ajax.reload(null, false); }
   });
 }
 </script>

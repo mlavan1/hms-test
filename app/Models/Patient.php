@@ -27,6 +27,7 @@ class Patient extends Model
         'nationality',
         'marital_status',
         'occupation',
+        'photo',
         'status',
         'patient_type',
     ];

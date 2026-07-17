@@ -38,7 +38,7 @@ class PatientController extends Controller
             ->select([
                 'id', 'mrn', 'name', 'phone',
                 'gender', 'dob', 'blood_group',
-                'status', 'patient_type',
+                'status', 'patient_type', 'photo',
             ]);
 
         // Doctor role — only patients who have an appointment with this doctor
@@ -79,6 +79,10 @@ class PatientController extends Controller
                     }
                 });
             }, true)
+            // avatars/* live on the storage disk; assets/* are plain public files.
+            ->addColumn('photo_url', fn($p) => $p->photo
+                ? (str_starts_with($p->photo, 'avatars/') ? asset('storage/' . $p->photo) : asset($p->photo))
+                : null)
             ->addColumn('department', fn($p) => $p->currentAdmission?->ward?->type ?? '—')
             ->addColumn('ward_name', fn($p) => $p->currentAdmission?->ward?->name ?? '—')
             ->addColumn('bed_no', fn($p) => $p->currentAdmission?->bed?->bed_no ?? '—')

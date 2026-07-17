@@ -3,10 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\DB;
 
 abstract class Controller
 {
+    use AuthorizesRequests;
+
     /**
      * Delete a user while clearing every foreign key reference to users.id
      * across the schema, so the delete never hits an FK constraint violation.
